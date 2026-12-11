@@ -257,8 +257,11 @@ describe.skipIf(!HAS_TEST_DB)("pedido manual (MySQL)", () => {
     const c = await cap(5);
     const o = await createManualOrder(input({ status: "PENDING", lines: [{ productId: c.id, quantity: 2 }] }), ADMIN);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: c.id } })).stock).toBe(3);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).paymentMethod).toBeNull();
     const res = await patch(o.id, { status: "CONFIRMED" });
     expect(res.status).toBe(200);
+    // Confirmado depois: a forma de pagamento aparece nos relatórios
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).paymentMethod).toBe("Pagamento manual");
     await commitOrderStock(o.id); // de novo, de propósito
     expect((await prisma.product.findUniqueOrThrow({ where: { id: c.id } })).stock).toBe(3);
     const res2 = await patch(o.id, { status: "RETIRADO" });
@@ -363,6 +366,7 @@ describe.skipIf(!HAS_TEST_DB)("regressão — pedidos do site", () => {
     expect((await patch(o.id, { status: "CONFIRMED" })).status).toBe(200);
     await commitOrderStock(o.id);
     expect(await variantStock(s.id, M)).toEqual({ variant: 1, total: 3 });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).paymentMethod).toBeNull(); // site: sem mudança
     expect(await prisma.stockMovement.count()).toBe(0);
     // Agora toda mudança de situação feita no admin fica no histórico
     expect(await prisma.orderStatusLog.count({ where: { orderId: o.id } })).toBe(1);

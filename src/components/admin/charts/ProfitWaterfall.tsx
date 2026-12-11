@@ -7,6 +7,7 @@ export interface ProfitTotalsView {
   gross: number;
   coupon: number;
   pix: number;
+  manual?: number;
   credit?: number;
   revenue?: number;
   refunds: number;
@@ -34,7 +35,7 @@ export interface ProfitTotalsView {
  */
 export function ProfitWaterfall({ t, compact = false }: { t: ProfitTotalsView; compact?: boolean }) {
   const base = Math.max(t.gross, 1);
-  const revenue = t.revenue ?? t.gross - t.coupon - t.pix - (t.credit ?? 0);
+  const revenue = t.revenue ?? t.gross - t.coupon - t.pix - (t.manual ?? 0) - (t.credit ?? 0);
   const taxes = t.taxes ?? 0;
   const netRevenue = t.netRevenue ?? revenue - t.refunds - taxes;
   const grossProfit = t.grossProfit ?? netRevenue - t.cogs;
@@ -47,6 +48,7 @@ export function ProfitWaterfall({ t, compact = false }: { t: ProfitTotalsView; c
   const lines: Line[] = [
     { kind: "minus", label: "Cupons de desconto", value: t.coupon, hint: "Valor dos cupons usados (inclui frete grátis)" },
     { kind: "minus", label: "Desconto Pix", value: t.pix, hint: "Desconto para pagamento no Pix" },
+    ...(t.manual ? [{ kind: "minus" as const, label: "Desconto em vendas manuais", value: t.manual, hint: "Desconto dado à mão nos pedidos registrados no admin" }] : []),
     { kind: "minus", label: "Cashback usado (crédito)", value: t.credit ?? 0, hint: "Crédito da conta usado pelos clientes como desconto" },
     { kind: "total", label: "Faturamento", value: revenue, hint: "O que os clientes pagaram (valor das notas)", color: SERIES[0] },
     { kind: "minus", label: "Devoluções (estornos)", value: t.refunds, hint: "Devoluções aprovadas" },

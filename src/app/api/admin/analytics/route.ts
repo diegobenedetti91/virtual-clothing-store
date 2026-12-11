@@ -200,7 +200,8 @@ export async function GET(req: NextRequest) {
     sourceMap.set(key, { ...cur, visits: cur.visits + v._count._all });
   }
   for (const o of filteredOrders) {
-    const key = o.trafficChannel || "Não identificado";
+    // Venda manual (balcão, Instagram…) não veio de visita ao site: canal próprio
+    const key = o.origin === "MANUAL" ? "Venda manual" : o.trafficChannel || "Não identificado";
     const cur = sourceMap.get(key) || { visits: 0, orders: 0, revenue: 0 };
     sourceMap.set(key, { ...cur, orders: cur.orders + 1, revenue: cur.revenue + o.total });
   }

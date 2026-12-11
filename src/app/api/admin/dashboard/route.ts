@@ -82,6 +82,8 @@ export async function GET(req: NextRequest) {
         subtotal: true,
         shippingCost: true,
         couponDiscount: true,
+        manualDiscount: true,
+        origin: true,
         shippingLabelCost: true,
         total: true,
         paymentFee: true,
@@ -174,6 +176,7 @@ export async function GET(req: NextRequest) {
   // ─── KPIs ───
   // DRE (GMV → faturamento → receita líquida → lucro bruto → lucro líquido), com a alíquota de imposto configurada
   const taxRate = await getTaxRate();
+  const fromSite = (o: { origin: string }) => o.origin !== "MANUAL";
   const profitCur = computeProfit(paidCur, refundsByOrder, taxRate).totals;
   const profitPrev = computeProfit(paidPrev, refundsByOrder, taxRate).totals;
   const revenue = sum(paidCur, (o) => o.total);
@@ -185,7 +188,8 @@ export async function GET(req: NextRequest) {
     ticket: { cur: averageTicket(paidCur, freeShip), prev: averageTicket(paidPrev, freeShip) },
     items: { cur: sum(paidCur, itemsOf), prev: sum(paidPrev, itemsOf) },
     sessions: { cur: sessionsCur, prev: sessionsPrev },
-    conversion: { cur: sessionsCur ? (paidCur.length / sessionsCur) * 100 : 0, prev: sessionsPrev ? (paidPrev.length / sessionsPrev) * 100 : 0 },
+    // Conversão mede o site: vendas manuais (balcão, Instagram…) não vieram de visita
+    conversion: { cur: sessionsCur ? (paidCur.filter(fromSite).length / sessionsCur) * 100 : 0, prev: sessionsPrev ? (paidPrev.filter(fromSite).length / sessionsPrev) * 100 : 0 },
     newCustomers: { cur: customersCur, prev: customersPrev },
     cancelRate: {
       cur: cur.length ? (cur.filter((o) => o.status === "CANCELLED").length / cur.length) * 100 : 0,
@@ -233,9 +237,9 @@ export async function GET(req: NextRequest) {
   };
 
   const byStatus = group(cur, (o) => STATUS_LABEL[o.status] || o.status, () => 1);
-  const byPayment = group(paidCur, (o) => o.paymentMethod || o.paymentGateway || "Não informado", (o) => o.total);
+  const byPayment = group(paidCur, (o) => o.paymentMethod || o.paymentGateway || (o.origin === "MANUAL" ? "Pagamento manual" : "Não informado"), (o) => o.total);
   const byState = group(paidCur, (o) => o.state?.trim().toUpperCase() || "Não informado", (o) => o.total);
-  const byChannel = group(paidCur, (o) => o.trafficChannel || "Não identificado", (o) => o.total);
+  const byChannel = group(paidCur, (o) => (o.origin === "MANUAL" ? "Venda manual" : o.trafficChannel || "Não identificado"), (o) => o.total);
 
   const productMap = new Map<string, { label: string; value: number; qty: number }>();
   const categoryMap = new Map<string, { label: string; value: number; qty: number }>();
@@ -270,7 +274,7 @@ export async function GET(req: NextRequest) {
     { label: "Adicionaram ao carrinho", value: funnelCount("ADD_TO_CART") },
     { label: "Iniciaram o checkout", value: funnelCount("CHECKOUT_START") },
     // Pessoas (não pedidos), para comparar com as outras etapas: quem comprou 2x no período conta 1
-    { label: "Compraram", value: new Set(paidCur.map((o) => o.customerId || o.customerEmail?.toLowerCase() || o.id)).size },
+    { label: "Compraram", value: new Set(paidCur.filter(fromSite).map((o) => o.customerId || o.customerEmail?.toLowerCase() || o.id)).size },
   ];
 
   const clicks = (t: string) => clickCounts.find((c) => c.type === t)?._count._all ?? 0;

@@ -110,3 +110,17 @@ describe("transições de situação", () => {
     expect(MANUAL_TRANSITIONS.CANCELLED).toEqual([]);
   });
 });
+
+describe("relatório de lucro", async () => {
+  const { profitOfOrder } = await import("@/lib/profit");
+  const base = { id: "1", orderNumber: "X", customerName: "A", createdAt: new Date(), shippingCost: 0, items: [{ quantity: 1, price: 100, product: { costPrice: 40 } }] };
+
+  it("desconto manual sai na própria linha, não como desconto Pix", () => {
+    const r = profitOfOrder({ ...base, subtotal: 100, total: 90, manualDiscount: 10 });
+    expect(r).toMatchObject({ gross: 100, manual: 10, pix: 0, revenue: 90 });
+  });
+  it("pedido do site com desconto Pix continua igual", () => {
+    const r = profitOfOrder({ ...base, subtotal: 100, total: 95 });
+    expect(r).toMatchObject({ gross: 100, manual: 0, pix: 5, revenue: 95 });
+  });
+});

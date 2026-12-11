@@ -9,7 +9,8 @@ const PAID = ["CONFIRMED", "SHIPPED", "PRONTO_PARA_RETIRADA", "DELIVERED", "RETI
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Rótulo da forma de pagamento para o relatório. */
-function methodLabel(o: { paymentGateway: string | null; paymentMethod: string | null; paymentType: string | null; paymentInstallments: number | null }) {
+function methodLabel(o: { paymentGateway: string | null; paymentMethod: string | null; paymentType: string | null; paymentInstallments: number | null; origin?: string }) {
+  if (o.origin === "MANUAL") return "Pagamento manual (fora do site)";
   if (o.paymentGateway === "mercadopago") {
     if (!o.paymentType) return "Mercado Pago";
     const base = PAYMENT_TYPE_LABEL[o.paymentType] || o.paymentType;
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
       where: { status: { in: PAID }, ...(Object.keys(createdAt).length ? { createdAt } : {}) },
       select: {
         id: true, orderNumber: true, customerName: true, total: true, shippingCost: true, shippingLabelCost: true, couponCode: true, status: true, createdAt: true,
-        paymentFee: true, paymentNetAmount: true, paymentType: true, paymentInstallments: true, paymentMethod: true, paymentGateway: true, paymentId: true,
+        paymentFee: true, paymentNetAmount: true, paymentType: true, paymentInstallments: true, paymentMethod: true, paymentGateway: true, paymentId: true, origin: true,
       },
       orderBy: { createdAt: "desc" },
     });

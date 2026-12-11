@@ -117,6 +117,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const updateData: Record<string, unknown> = { status };
+  // Pedido manual pago depois: forma de pagamento aparece nos relatórios (nunca há gateway)
+  if (status === "CONFIRMED" && current.origin === "MANUAL" && !current.paymentMethod) updateData.paymentMethod = "Pagamento manual";
   // Início do prazo de devolução (7 dias a partir do recebimento)
   if (status === "DELIVERED" || status === "RETIRADO") updateData.deliveredAt = new Date();
   if (cancelReason !== undefined) updateData.cancelReason = cancelReason;
