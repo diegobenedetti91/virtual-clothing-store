@@ -97,6 +97,8 @@ model Product {
   flashSales   FlashSale[]
   variantBlingMaps ProductVariantBlingMap[]
   promoCampaigns PromoCampaign[]
+  codes          ProductCode[]
+  stockMovements StockMovement[]
   /** Medidas/tabela de tamanhos em texto livre (usado na página do produto e pelo atendente de IA) */
   measurements String?         @db.Text
 
@@ -262,9 +264,28 @@ model Order {
   trafficReferrer          String?
   landingPage              String?       @db.Text
 
+  // Pedido manual (venda fora do site, registrada no admin)
+  /** SITE (checkout da loja, inclusive WhatsApp) | MANUAL (registrado pelo dono no admin) */
+  origin                   String        @default("SITE")
+  /** Só pedidos manuais: BALCAO | INSTAGRAM | WHATSAPP | OUTRO */
+  salesChannel             String?
+  /** Desconto dado à mão pelo dono (já descontado do total) */
+  manualDiscount           Float         @default(0)
+  /** Cliente do cadastro da loja (independe de conta de login) */
+  storeCustomerId          String?
+  storeCustomer            StoreCustomer? @relation(fields: [storeCustomerId], references: [id], onDelete: SetNull)
+  /** Quem registrou o pedido (e-mail do admin) — pedidos manuais */
+  createdBy                String?
+  /** Chave da tela que criou o pedido manual: reenvio/duplo clique devolve o mesmo pedido */
+  manualRequestId          String?       @unique
+  statusLogs               OrderStatusLog[]
+  stockMovements           StockMovement[]
+
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
+  @@index([origin, createdAt])
+  @@index([storeCustomerId])
   @@index([couponCode])
   @@index([status, createdAt])
   @@index([createdAt])
@@ -655,4 +676,127 @@ model PromoEmail {
   @@index([customerId, sentAt])
   @@index([productId, customerId])
   @@index([campaignId, customerId])
+}
+
+/**
+ * Cadastro comercial de clientes da loja (vendas manuais: balcão, Instagram, WhatsApp…).
+ * Separado de CustomerUser (conta de login): o cliente não precisa ter conta no site.
+ * O pedido guarda uma cópia dos dados (customerName, customerPhone…), então editar o
+ * cadastro depois não muda vendas já registradas.
+ */
+model StoreCustomer {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String?
+  /**
+   * Só os dígitos do telefone, para busca
+   */
+  phoneDigits  String?
+  email        String?
+  cpfCnpj      String?
+  street       String?
+  number       String?
+  neighborhood String?
+  city         String?
+  state        String?
+  zipCode      String?
+  notes        String?  @db.Text
+  /**
+   * Onde o cadastro nasceu: BALCAO | INSTAGRAM | WHATSAPP | OUTRO
+   */
+  source       String   @default("MANUAL")
+  createdBy    String?
+  orders       Order[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([name])
+  @@index([phoneDigits])
+  @@index([email])
+}
+
+/**
+ * Código lido pelo leitor/câmera → produto + variação.
+ * Fica fora de Product.variantStock de propósito: aquele JSON é regravado a cada venda só com
+ * {attributes, stock}, e qualquer campo extra seria apagado.
+ */
+model ProductCode {
+  id         String   @id @default(cuid())
+  /**
+   * Sempre em maiúsculas, sem espaços
+   */
+  code       String   @unique
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /**
+   * variantKey() da variação; "" = produto sem variação
+   */
+  variantKey String   @default("") @db.VarChar(191)
+  /**
+   * Atributos da variação em JSON ({"Tamanho":"M","Cor":"Preta"}); "{}" sem variação
+   */
+  attributes String   @db.Text
+  /**
+   * INTERNAL (gerado pela loja, vai na etiqueta) | EAN (código de barras do fornecedor)
+   */
+  type       String   @default("INTERNAL")
+  createdAt  DateTime @default(now())
+
+  @@index([productId, variantKey])
+}
+
+/**
+ * Histórico de movimentação de estoque (hoje: pedidos manuais — baixa e estorno).
+ */
+model StockMovement {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantKey   String   @default("") @db.VarChar(191)
+  /**
+   * Rótulo legível da variação (ex.: "M / Preta")
+   */
+  variantLabel String?
+  /**
+   * Negativo = saída, positivo = entrada
+   */
+  quantity     Int
+  stockBefore  Int
+  stockAfter   Int
+  /**
+   * PEDIDO_MANUAL | ESTORNO_PEDIDO_MANUAL
+   */
+  reason       String
+  orderId      String?
+  order        Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  /**
+   * Trava de baixa/estorno duplicado: uma linha por pedido + peça + motivo
+   */
+  @@unique([orderId, productId, variantKey, reason])
+  @@index([productId, createdAt])
+}
+
+/**
+ * Histórico de mudanças de situação do pedido (quem, quando, de → para).
+ */
+model OrderStatusLog {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /**
+   * null = criação do pedido
+   */
+  fromStatus String?
+  toStatus   String
+  /**
+   * E-mail do admin, ou "sistema"
+   */
+  changedBy  String?
+  note       String?  @db.Text
+  createdAt  DateTime @default(now())
+
+  @@index([orderId, createdAt])
 }

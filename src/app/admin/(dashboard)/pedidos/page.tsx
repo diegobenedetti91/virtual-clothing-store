@@ -2,8 +2,8 @@ import { prisma } from "@/lib/prisma";
 import OrdersManager from "@/components/admin/OrdersManager";
 import { Order, CompanySettings } from "@/types";
 
-export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ filtro?: string }> }) {
-  const { filtro } = await searchParams;
+export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ filtro?: string; origem?: string }> }) {
+  const { filtro, origem } = await searchParams;
   try {
     const [orders, settings] = await Promise.all([
       prisma.order.findMany({
@@ -27,6 +27,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
           initialOrders={orders as unknown as Order[]}
           blingEnabled={settings?.blingAtivo ?? false}
           initialFilter={filtro === "ocorrencias" ? "ALERTS" : ""}
+          initialOrigin={origem === "MANUAL" || origem === "SITE" ? origem : ""}
         />
       </div>
     );

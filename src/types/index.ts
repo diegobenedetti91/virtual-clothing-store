@@ -118,6 +118,13 @@ export interface Order {
   blingPedidoId?: string | null;
   blingIntegrationStatus?: string | null;
   blingIntegratedAt?: string | null;
+  /** SITE | MANUAL (venda registrada no admin) */
+  origin?: string;
+  /** Pedido manual: BALCAO | INSTAGRAM | WHATSAPP | OUTRO */
+  salesChannel?: string | null;
+  manualDiscount?: number;
+  storeCustomerId?: string | null;
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

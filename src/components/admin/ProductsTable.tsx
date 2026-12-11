@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/admin/ui/Button";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ChevronRight, Eye, EyeOff, ExternalLink, Layers, MoreHorizontal, Package, Pencil, Search, Star, Trash2, X, Zap,
+  QrCode,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 
@@ -287,6 +288,9 @@ export default function ProductsTable({ products, flashSaleProductIds = [] }: Pr
                           <div className={`absolute right-0 z-30 w-48 rounded-xl bg-white shadow-xl ring-1 ring-black/10 py-1 animate-fade-up [animation-duration:0.15s] ${openUp ? "bottom-full mb-1" : "top-full mt-1"}`}>
                             <Link href={`/admin/produtos/${product.id}`} className="flex items-center gap-2 px-3 py-2 text-[13px] text-gray-700 hover:bg-gray-50">
                               <Pencil size={14} /> Editar produto
+                            </Link>
+                            <Link href={`/admin/produtos/${product.id}/etiquetas`} className="flex items-center gap-2 px-3 py-2 text-[13px] text-gray-700 hover:bg-gray-50">
+                              <QrCode size={14} /> Etiquetas (QR Code)
                             </Link>
                             {product.slug && (
                               <a href={`/produtos/${product.slug}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-2 text-[13px] text-gray-700 hover:bg-gray-50">

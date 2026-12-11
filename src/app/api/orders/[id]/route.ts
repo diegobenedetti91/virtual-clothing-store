@@ -8,6 +8,8 @@ import { commitOrderStock } from "@/lib/stockUtils";
 import { cancelOrder } from "@/lib/cancelOrder";
 import { auth } from "@/lib/auth";
 import { getCustomerFromRequest } from "@/lib/customerAuth";
+import { allowedTransitions } from "@/lib/orderTransitions";
+import { logStatusChange } from "@/lib/manualOrder";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,11 +30,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   if (!isAdmin) {
-    // Ocorrências internas (instruções de estorno etc.) são só para a loja
-    const { opsAlert: _a, opsAlertAt: _b, ...publicOrder } = order;
+    // Ocorrências internas (instruções de estorno etc.) e dados de quem registrou são só para a loja
+    const { opsAlert: _a, opsAlertAt: _b, createdBy: _c, manualRequestId: _d, ...publicOrder } = order;
     return NextResponse.json(publicOrder);
   }
-  return NextResponse.json(order);
+  const statusLogs = await prisma.orderStatusLog.findMany({ where: { orderId: id }, orderBy: { createdAt: "asc" } });
+  return NextResponse.json({ ...order, statusLogs });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -63,28 +66,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const current = await prisma.order.findUnique({
     where: { id },
-    select: { status: true, orderNumber: true, paymentGateway: true, paymentMethod: true, paymentId: true, items: { select: { productId: true, quantity: true, size: true, color: true, selectedAttributes: true } } },
+    select: { status: true, origin: true, orderNumber: true, paymentGateway: true, paymentMethod: true, paymentId: true, items: { select: { productId: true, quantity: true, size: true, color: true, selectedAttributes: true } } },
   });
 
-  const ALLOWED_TRANSITIONS: Record<string, string[]> = {
-    PENDING:                 ["CONFIRMED", "CANCELLED"],
-    CONFIRMED:               ["SHIPPED", "PRONTO_PARA_RETIRADA", "CANCELLED"],
-    // Depois de sair da loja, cancelar = devolução (estorno proporcional e só as peças que voltaram)
-    SHIPPED:                 ["DELIVERED"],
-    PRONTO_PARA_RETIRADA:    ["RETIRADO", "CANCELLED"],
-    RETIRADO:                [],
-    DELIVERED:               [],
-    CANCELLED:               [],
-  };
-
-  if (!current || !ALLOWED_TRANSITIONS[current.status]?.includes(status)) {
+  // Regras em lib/orderTransitions (as do site não mudaram; pedido manual tem as suas)
+  if (!current || !allowedTransitions(current.status, current.origin).includes(status)) {
     return NextResponse.json({ error: "Transição de status não permitida" }, { status: 400 });
   }
+  const actor = session.user?.email || "admin";
 
   // Cancelar: estorna primeiro e só cancela se o estorno der certo (lib/cancelOrder)
   if (status === "CANCELLED") {
-    const result = await cancelOrder(id, { reason: cancelReason ?? null, by: "admin" });
+    const result = await cancelOrder(id, { reason: cancelReason ?? null, by: "admin", actor });
     if (!result.ok) return NextResponse.json({ error: result.message }, { status: result.status });
+    if (!result.already) await logStatusChange(id, current.status, "CANCELLED", actor, cancelReason ?? null);
     const cancelled = await prisma.order.findUnique({ where: { id }, include: { items: { include: { product: true } }, customer: true } });
     const to = cancelled?.customer?.email || cancelled?.customerEmail;
     if (cancelled && to && !result.already) {
@@ -131,6 +126,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Condicional ao status lido: duplo clique / duas abas não aplicam (nem mandam e-mail) duas vezes
   const claimed = await prisma.order.updateMany({ where: { id, status: current.status }, data: updateData });
   if (claimed.count === 0) return NextResponse.json({ error: "O pedido mudou de situação. Atualize a página." }, { status: 409 });
+  await logStatusChange(id, current.status, status, actor, force ? "Pagamento confirmado sem conferência no gateway" : null);
   const order = (await prisma.order.findUnique({
     where: { id },
     include: { items: { include: { product: true } }, customer: true },

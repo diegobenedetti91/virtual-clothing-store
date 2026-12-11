@@ -9,6 +9,7 @@ import {
   MapPin, MessageCircle, Package, PackageCheck, Phone, Printer, RefreshCw, Receipt, Search, Store, Tag, Truck, User, XCircle,
 } from "lucide-react";
 import { formatCurrency, needsMelhorEnvioLabel, ORDER_STATUS } from "@/lib/utils";
+import { CHANNEL_LABEL, type ManualChannel } from "@/lib/manualOrderCalc";
 import { getCarrierTracking } from "@/lib/carrierTracking";
 import { attributesLabel } from "@/lib/variantUtils";
 import { Button, ButtonLink, buttonClasses } from "@/components/admin/ui/Button";
@@ -89,6 +90,13 @@ interface OrderDetails {
   utmSource?: string | null;
   utmMedium?: string | null;
   utmCampaign?: string | null;
+  /** SITE | MANUAL */
+  origin?: string;
+  salesChannel?: string | null;
+  manualDiscount?: number;
+  createdBy?: string | null;
+  storeCustomerId?: string | null;
+  statusLogs?: { id: string; fromStatus: string | null; toStatus: string; changedBy: string | null; note: string | null; createdAt: string }[];
 }
 
 type Msg = { type: "success" | "error"; text: string } | null;
@@ -270,7 +278,9 @@ export default function OrderDetailsPage() {
   const blingOk = order.blingIntegrationStatus === "success" && !!order.blingPedidoId;
   const couponDiscount = order.couponDiscount || 0;
   const creditUsed = order.creditUsed || 0;
-  const otherDiscount = Math.max(0, Math.round((order.subtotal + order.shippingCost - order.total - couponDiscount - creditUsed) * 100) / 100);
+  const manualDiscount = order.manualDiscount || 0;
+  const otherDiscount = Math.max(0, Math.round((order.subtotal + order.shippingCost - order.total - couponDiscount - creditUsed - manualDiscount) * 100) / 100);
+  const isManual = order.origin === "MANUAL";
   const itemCount = order.items.reduce((s, i) => s + i.quantity, 0);
   const phoneDigits = order.customerPhone.replace(/\D/g, "");
   const tracking = order.trackingCode ? getCarrierTracking(order.trackingCode) : null;
@@ -309,6 +319,7 @@ export default function OrderDetailsPage() {
               <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{order.orderNumber}</h1>
               <Button variant="ghost" size="iconSm" icon={copied === "num" ? Check : Copy} onClick={() => copy(order.orderNumber, "num")} aria-label="Copiar número" className={copied === "num" ? "text-emerald-600" : "text-gray-400"} />
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${status.color}`}>{status.label}</span>
+              {isManual && <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700">Venda manual</span>}
             </div>
             <p className="text-sm text-gray-500 mt-1">
               {new Date(order.createdAt).toLocaleString("pt-BR", { dateStyle: "long", timeStyle: "short" })} · {itemCount} {itemCount === 1 ? "peça" : "peças"}
@@ -565,6 +576,9 @@ export default function OrderDetailsPage() {
               {couponDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700"><dt className="inline-flex items-center gap-1"><Tag size={13} /> Cupom {order.couponCode}</dt><dd className="tabular-nums">−{formatCurrency(couponDiscount)}</dd></div>
               )}
+              {manualDiscount > 0 && (
+                <div className="flex justify-between text-emerald-700"><dt>Desconto</dt><dd className="tabular-nums">−{formatCurrency(manualDiscount)}</dd></div>
+              )}
               {otherDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700"><dt>Desconto Pix</dt><dd className="tabular-nums">−{formatCurrency(otherDiscount)}</dd></div>
               )}
@@ -589,8 +603,11 @@ export default function OrderDetailsPage() {
               {order.customerEmail && (
                 <a href={`mailto:${order.customerEmail}`} className="flex items-center gap-2 text-gray-700 hover:text-gray-900 break-all"><Mail size={14} className="text-gray-400 shrink-0" />{order.customerEmail}</a>
               )}
-              <p className="flex items-center gap-2 text-gray-700"><Phone size={14} className="text-gray-400 shrink-0" />{order.customerPhone}</p>
+              {order.customerPhone && <p className="flex items-center gap-2 text-gray-700"><Phone size={14} className="text-gray-400 shrink-0" />{order.customerPhone}</p>}
             </div>
+            {isManual && order.storeCustomerId && (
+              <Link href={`/admin/clientes-loja?id=${order.storeCustomerId}`} className="mt-2 inline-block text-xs font-medium text-gray-500 hover:text-gray-900">Completar cadastro do cliente →</Link>
+            )}
             {phoneDigits && (
               <a
                 href={`https://wa.me/${phoneDigits.length <= 11 ? "55" : ""}${phoneDigits}?text=${encodeURIComponent(`Olá, ${order.customerName.split(" ")[0]}! Sobre o seu pedido ${order.orderNumber}:`)}`}
@@ -631,11 +648,39 @@ export default function OrderDetailsPage() {
           </Card>
 
           <Card title="Origem da venda" icon={Globe}>
-            <p className="text-sm font-medium text-gray-900">{order.trafficChannel || "Não identificado"}</p>
-            {(order.utmSource || order.utmMedium || order.utmCampaign) && (
-              <p className="text-xs text-gray-500 mt-1">{[order.utmSource, order.utmMedium, order.utmCampaign].filter(Boolean).join(" · ")}</p>
+            {isManual ? (
+              <>
+                <p className="text-sm font-medium text-gray-900">Venda manual{order.salesChannel ? ` · ${CHANNEL_LABEL[order.salesChannel as ManualChannel] ?? order.salesChannel}` : ""}</p>
+                {order.createdBy && <p className="text-xs text-gray-500 mt-1">Registrada por {order.createdBy}</p>}
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-gray-900">{order.trafficChannel || "Não identificado"}</p>
+                {(order.utmSource || order.utmMedium || order.utmCampaign) && (
+                  <p className="text-xs text-gray-500 mt-1">{[order.utmSource, order.utmMedium, order.utmCampaign].filter(Boolean).join(" · ")}</p>
+                )}
+              </>
             )}
           </Card>
+
+          {order.statusLogs && order.statusLogs.length > 0 && (
+            <Card title="Histórico da situação" icon={Clock}>
+              <ol className="space-y-2.5 text-sm">
+                {order.statusLogs.map((l) => (
+                  <li key={l.id} className="flex flex-col">
+                    <span className="text-gray-900">
+                      {l.fromStatus ? `${ORDER_STATUS[l.fromStatus]?.label ?? l.fromStatus} → ` : "Criado como "}
+                      <strong className="font-medium">{ORDER_STATUS[l.toStatus]?.label ?? l.toStatus}</strong>
+                    </span>
+                    <span className="text-xs text-gray-500">
+                      {new Date(l.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · {l.changedBy || "sistema"}
+                    </span>
+                    {l.note && <span className="text-xs text-gray-400 break-words">{l.note}</span>}
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          )}
 
           {order.notes && (
             <Card title="Observações" icon={FileText}>

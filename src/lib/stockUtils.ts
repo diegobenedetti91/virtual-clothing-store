@@ -33,9 +33,27 @@ function parseSelected(item: OrderItemLike): Record<string, string> | null {
  * (variantStock é um JSON reescrito inteiro). Retorna avisos quando a peça não pôde ser
  * localizada, para virar alerta no pedido em vez de passar em silêncio.
  */
-async function applyStockDelta(items: OrderItemLike[], sign: 1 | -1): Promise<string[]> {
+/** Histórico de movimentação (hoje só pedidos manuais). Sem ele, nada muda no comportamento. */
+interface MovementLog {
+  orderId: string;
+  reason: string;
+  createdBy?: string | null;
+}
+
+function movementKey(attrs: Record<string, string> | null): { variantKey: string; variantLabel: string | null } {
+  const entries = Object.entries(attrs || {}).filter(([, v]) => v);
+  if (entries.length === 0) return { variantKey: "", variantLabel: null };
+  return {
+    // Chave em ordem alfabética (estável); rótulo na ordem do cadastro, igual ao da venda
+    variantKey: JSON.stringify(Object.fromEntries([...entries].sort(([a], [b]) => a.localeCompare(b)))),
+    variantLabel: entries.map(([, v]) => v).join(" / "),
+  };
+}
+
+async function applyStockDelta(items: OrderItemLike[], sign: 1 | -1, log?: MovementLog): Promise<string[]> {
   const warnings: string[] = [];
   await prisma.$transaction(async (tx) => {
+    const movements: { productId: string; variantKey: string; variantLabel: string | null; quantity: number; stockBefore: number; stockAfter: number }[] = [];
     for (const item of items) {
       const rows = await tx.$queryRaw<{ name: string; stock: number; variantStock: string | null }[]>`
         SELECT name, stock, variantStock FROM Product WHERE id = ${item.productId} FOR UPDATE`;
@@ -63,6 +81,7 @@ async function applyStockDelta(items: OrderItemLike[], sign: 1 | -1): Promise<st
         const updated = variants.map((v, i) =>
           i === hit ? { ...v, stock: Math.max(0, v.stock + sign * item.quantity) } : v
         );
+        if (log) movements.push({ productId: item.productId, ...movementKey(variants[hit].attributes), quantity: sign * item.quantity, stockBefore: variants[hit].stock, stockAfter: updated[hit].stock });
         const newTotal = updated.reduce((sum, v) => sum + (v.stock || 0), 0);
         await tx.product.update({
           where: { id: item.productId },
@@ -72,11 +91,20 @@ async function applyStockDelta(items: OrderItemLike[], sign: 1 | -1): Promise<st
         if (sign < 0 && Number(product.stock) < item.quantity) {
           warnings.push(`"${product.name}": VENDIDO SEM ESTOQUE — havia ${Number(product.stock)}, pedido de ${item.quantity}. Fale com o cliente (prazo maior ou estorno)`);
         }
+        const after = Math.max(0, Number(product.stock) + sign * item.quantity);
+        if (log) movements.push({ productId: item.productId, ...movementKey(selected), quantity: sign * item.quantity, stockBefore: Number(product.stock), stockAfter: after });
         await tx.product.update({
           where: { id: item.productId },
-          data: { stock: Math.max(0, Number(product.stock) + sign * item.quantity) },
+          data: { stock: after },
         });
       }
+    }
+    if (log && movements.length > 0) {
+      // Mesma transação da reposição: ou grava os dois, ou nenhum
+      await tx.stockMovement.createMany({
+        data: movements.map((m) => ({ ...m, orderId: log.orderId, reason: log.reason, createdBy: log.createdBy ?? null })),
+        skipDuplicates: true,
+      });
     }
   });
   return warnings;
@@ -86,8 +114,8 @@ export async function decrementOrderStock(items: OrderItemLike[]): Promise<strin
   return applyStockDelta(items, -1);
 }
 
-export async function restoreOrderStock(items: OrderItemLike[]): Promise<string[]> {
-  return applyStockDelta(items, 1);
+export async function restoreOrderStock(items: OrderItemLike[], log?: MovementLog): Promise<string[]> {
+  return applyStockDelta(items, 1, log);
 }
 
 async function flagStockWarnings(orderId: string, action: string, warnings: string[]) {
@@ -126,17 +154,21 @@ export async function commitOrderStock(orderId: string): Promise<void> {
   }
 }
 
-export async function releaseOrderStock(orderId: string): Promise<void> {
+export async function releaseOrderStock(orderId: string, opts?: { actor?: string | null }): Promise<void> {
   const claimed = await prisma.order.updateMany({
     where: { id: orderId, stockDecrementedAt: { not: null } },
     data: { stockDecrementedAt: null },
   });
   if (claimed.count === 0) return;
 
-  const [items, approvedReturns] = await Promise.all([
+  const [items, approvedReturns, order] = await Promise.all([
     prisma.orderItem.findMany({ where: { orderId } }),
     prisma.return.findMany({ where: { orderId, status: "APPROVED" }, select: { returnedItems: true } }),
+    prisma.order.findUnique({ where: { id: orderId }, select: { origin: true } }),
   ]);
+  // Pedido manual: o estorno fica no histórico de estoque (o do site segue como sempre foi)
+  const log: MovementLog | undefined =
+    order?.origin === "MANUAL" ? { orderId, reason: "ESTORNO_PEDIDO_MANUAL", createdBy: opts?.actor ?? null } : undefined;
 
   // Items already put back by an approved return must not be restocked again
   // (e.g. a gateway refund/chargeback webhook cancelling the order afterwards).
@@ -158,7 +190,7 @@ export async function releaseOrderStock(orderId: string): Promise<void> {
     .filter((i) => i.quantity > 0);
 
   try {
-    if (toRestore.length > 0) await flagStockWarnings(orderId, "Reposição", await restoreOrderStock(toRestore));
+    if (toRestore.length > 0) await flagStockWarnings(orderId, "Reposição", await restoreOrderStock(toRestore, log));
   } catch (err) {
     await prisma.order.update({ where: { id: orderId }, data: { stockDecrementedAt: new Date() } }).catch(() => {});
     throw err;

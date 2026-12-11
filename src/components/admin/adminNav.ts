@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Kanban, TicketPercent, ClipboardList, Undo2, ShoppingBag, Package, Tag, Layers, Zap, Star,
-  Truck, MapPin, Box, Users, Bell, Bot, BarChart3, Receipt, Navigation, Settings, Eye,
+  Truck, MapPin, Box, Users, Bell, Bot, BarChart3, Receipt, Navigation, Settings, Eye, ScanLine, Contact,
 } from "lucide-react";
 import type { AdminBadges } from "@/lib/adminAlerts";
 
@@ -32,6 +32,7 @@ export const ADMIN_NAV: NavGroup[] = [
     title: "Vendas",
     links: [
       { href: "/admin/esteira", label: "Esteira de pedidos", description: "Acompanhe cada pedido do pagamento à entrega", icon: Kanban, badge: "esteira", badgeTone: "neutral", keywords: "kanban fluxo separar enviar" },
+      { href: "/admin/pedidos-manuais/novo", label: "Pedidos manuais", description: "Registrar venda do balcão, Instagram ou WhatsApp", icon: ScanLine, keywords: "venda manual balcao loja fisica pdv caixa bipar qr code instagram presencial" },
       { href: "/admin/pedidos", label: "Todos os pedidos", description: "Lista completa, status, Bling e etiquetas", icon: ClipboardList, badge: "pedidos", badgeTone: "critical", keywords: "vendas bling nota" },
       { href: "/admin/devolucoes", label: "Devoluções", description: "Trocas e devoluções solicitadas pelos clientes", icon: Undo2, badge: "devolucoes", badgeTone: "critical", keywords: "troca reembolso estorno" },
       { href: "/admin/cupons", label: "Cupons", description: "Cupons de desconto, frete grátis e primeira compra", icon: TicketPercent, keywords: "desconto promocao codigo voucher" },
@@ -60,6 +61,7 @@ export const ADMIN_NAV: NavGroup[] = [
     title: "Clientes",
     links: [
       { href: "/admin/clientes", label: "Clientes", description: "Cadastro e histórico de compras", icon: Users },
+      { href: "/admin/clientes-loja", label: "Clientes da loja", description: "Quem comprou em pedidos manuais (sem conta no site)", icon: Contact, keywords: "balcao instagram whatsapp cadastro telefone" },
       { href: "/admin/lista-de-espera", label: "Lista de espera", description: "Quem quer ser avisado quando voltar ao estoque", icon: Bell, keywords: "aviseme waitlist" },
       { href: "/admin/atendimento-ia", label: "Atendimento IA", description: "Assistente virtual e conversas", icon: Bot, keywords: "chat claude suporte" },
     ],

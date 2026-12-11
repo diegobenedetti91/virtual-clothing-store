@@ -6,19 +6,14 @@ import OptimizedImg from "@/components/OptimizedImg";
 import { Order } from "@/types";
 import { formatCurrency, formatDate, ORDER_STATUS } from "@/lib/utils";
 import Link from "next/link";
-import { Search, X, AlertCircle, Truck, Upload, Package, ArrowRight, ChevronRight, ClipboardList, DollarSign, Download, MoreHorizontal, Receipt } from "lucide-react";
+import { Search, X, AlertCircle, Truck, Upload, Package, ArrowRight, ChevronRight, ClipboardList, DollarSign, Download, MoreHorizontal, Receipt, Plus } from "lucide-react";
+import { allowedTransitions } from "@/lib/orderTransitions";
+import { CHANNEL_LABEL, type ManualChannel } from "@/lib/manualOrderCalc";
 import { useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/admin/ui/Button";
 
-const ALLOWED_TRANSITIONS: Record<string, string[]> = {
-  PENDING:                    ["CONFIRMED", "CANCELLED"],
-  CONFIRMED:                  ["SHIPPED", "PRONTO_PARA_RETIRADA", "CANCELLED"],
-  SHIPPED:                    ["DELIVERED"],
-  PRONTO_PARA_RETIRADA:       ["RETIRADO", "CANCELLED"],
-  RETIRADO:                   [],
-  DELIVERED:                  [],
-  CANCELLED:                  [],
-};
+/** Pedido manual: canal da venda, curto para a etiqueta da linha */
+const channelShort = (c: string | null | undefined) => (c ? CHANNEL_LABEL[c as ManualChannel]?.split(" /")[0] ?? c : null);
 
 const CANCEL_REASONS = [
   "Cliente desistiu",
@@ -33,6 +28,8 @@ interface Props {
   initialOrders: Order[];
   /** Aba inicial (ex.: "ALERTS" vindo do alerta do painel) */
   initialFilter?: string;
+  /** Filtro de origem inicial: "" (todas) | SITE | MANUAL */
+  initialOrigin?: string;
   blingEnabled?: boolean;
 }
 
@@ -51,11 +48,12 @@ interface ShippingState {
   customerName: string;
 }
 
-export default function OrdersManager({ initialOrders, blingEnabled = false, initialFilter = "" }: Props) {
+export default function OrdersManager({ initialOrders, blingEnabled = false, initialFilter = "", initialOrigin = "" }: Props) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState(initialFilter);
+  const [originFilter, setOriginFilter] = useState(initialOrigin);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState<string | null>(null);
@@ -223,12 +221,13 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
     }
   };
 
-  const clearFilters = () => { setSearch(""); setStatusFilter(""); setDateFrom(""); setDateTo(""); };
-  const hasFilters = search || statusFilter || dateFrom || dateTo;
+  const clearFilters = () => { setSearch(""); setStatusFilter(""); setOriginFilter(""); setDateFrom(""); setDateTo(""); };
+  const hasFilters = search || statusFilter || originFilter || dateFrom || dateTo;
 
   // Contadores por aba (respeitam busca e datas, não o status)
   const baseFiltered = useMemo(() => {
     return orders.filter((order) => {
+      if (originFilter && (order.origin || "SITE") !== originFilter) return false;
       if (search) {
         const q = search.toLowerCase();
         if (!order.orderNumber.toLowerCase().includes(q) && !order.customerName.toLowerCase().includes(q) && !((order.customerEmail || "").toLowerCase().includes(q))) return false;
@@ -237,7 +236,7 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
       if (dateTo) { const end = new Date(dateTo); end.setHours(23, 59, 59, 999); if (new Date(order.createdAt) > end) return false; }
       return true;
     });
-  }, [orders, search, dateFrom, dateTo]);
+  }, [orders, search, originFilter, dateFrom, dateTo]);
   const matchTab = (o: Order, st: string) => (st === "ALERTS" ? !!o.opsAlert : st.split(",").includes(o.status));
   const countOf = (st: string) => (st ? baseFiltered.filter((o) => matchTab(o, st)).length : baseFiltered.length);
   const visible = statusFilter ? baseFiltered.filter((o) => matchTab(o, statusFilter)) : baseFiltered;
@@ -266,10 +265,10 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
   };
 
   const exportCsv = () => {
-    const head = ["Pedido", "Data", "Cliente", "E-mail", "Telefone", "Status", "Pagamento", "Itens", "Total", "Cupom", "Rastreio"];
+    const head = ["Pedido", "Data", "Origem", "Cliente", "E-mail", "Telefone", "Status", "Pagamento", "Itens", "Total", "Cupom", "Rastreio"];
     const lines = visible.map((o) => {
       const x = o as unknown as Ext;
-      return [o.orderNumber, new Date(o.createdAt).toLocaleString("pt-BR"), o.customerName, o.customerEmail || "", o.customerPhone, ORDER_STATUS[o.status]?.label || o.status, o.paymentMethod || "", o.items.reduce((s, i) => s + i.quantity, 0), String(o.total).replace(".", ","), x.couponCode || "", x.trackingCode || ""]
+      return [o.orderNumber, new Date(o.createdAt).toLocaleString("pt-BR"), o.origin === "MANUAL" ? `Manual${o.salesChannel ? ` (${channelShort(o.salesChannel)})` : ""}` : "Site", o.customerName, o.customerEmail || "", o.customerPhone, ORDER_STATUS[o.status]?.label || o.status, o.paymentMethod || "", o.items.reduce((s, i) => s + i.quantity, 0), String(o.total).replace(".", ","), x.couponCode || "", x.trackingCode || ""]
         .map((v) => { const t = String(v ?? ""); return /[";\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(";");
     });
     const blob = new Blob([`﻿${head.join(";")}\n${lines.join("\n")}`], { type: "text/csv;charset=utf-8" });
@@ -438,10 +437,16 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
           <span className="text-xs text-gray-400">até</span>
           <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-[13px] bg-transparent outline-none w-[118px]" aria-label="Até" />
         </div>
+        <select value={originFilter} onChange={(e) => { setOriginFilter(e.target.value); setLimit(40); }} aria-label="Origem do pedido" className="text-[13px] rounded-xl bg-white px-2.5 py-2 ring-1 ring-gray-200 outline-none">
+          <option value="">Todas as origens</option>
+          <option value="SITE">Vendas pelo site</option>
+          <option value="MANUAL">Vendas manuais</option>
+        </select>
         {hasFilters && <Button variant="ghost" size="sm" icon={X} onClick={clearFilters}>Limpar</Button>}
         <Button size="sm" icon={Download} onClick={exportCsv} disabled={visible.length === 0} className="ml-auto">
           Exportar CSV
         </Button>
+        <ButtonLink href="/admin/pedidos-manuais/novo" variant="primary" size="sm" icon={Plus}>Pedido manual</ButtonLink>
       </div>
 
       {blingRetryMessage && (
@@ -466,8 +471,11 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
               const x = order as unknown as Ext;
               const units = order.items.reduce((s, i) => s + i.quantity, 0);
               const next = NEXT[order.status];
-              const nextTo = next && order.status === "CONFIRMED" && x.shippingMethod === "retirada" ? { to: "PRONTO_PARA_RETIRADA", label: "Pronto para retirada", short: "Pronto" } : next;
-              const others = (ALLOWED_TRANSITIONS[order.status] || []).filter((s2) => s2 !== nextTo?.to);
+              const isManual = order.origin === "MANUAL";
+              const nextTo = isManual && order.status === "CONFIRMED" && x.shippingMethod === "retirada"
+                ? { to: "RETIRADO", label: "Entregue ao cliente", short: "Entregue" }
+                : next && order.status === "CONFIRMED" && x.shippingMethod === "retirada" ? { to: "PRONTO_PARA_RETIRADA", label: "Pronto para retirada", short: "Pronto" } : next;
+              const others = allowedTransitions(order.status, order.origin).filter((s2) => s2 !== nextTo?.to);
               const usesLabel = !!x.shippingMethod && /^\d+$/.test(x.shippingMethod);
               const paid = order.status !== "PENDING" && order.status !== "CANCELLED";
               return (
@@ -499,6 +507,7 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
                   </div>
                   <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-medium">
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${st.color}`}>{st.label}</span>
+                    {isManual && <span className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700" title="Venda registrada no admin">Manual{order.salesChannel ? ` · ${channelShort(order.salesChannel)}` : ""}</span>}
                     {order.paymentMethod && <span className="px-1.5 py-0.5 rounded-md bg-gray-100 text-gray-600">{order.paymentMethod}</span>}
                     {usesLabel && paid && order.status === "CONFIRMED" && (
                       x.melhorEnvioShipmentId && x.labelValid !== false

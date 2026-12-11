@@ -15,6 +15,13 @@ import { releaseOrderStock } from "@/lib/stockUtils";
 
 export const CANCELLABLE = ["PENDING", "CONFIRMED", "PRONTO_PARA_RETIRADA"];
 const PAID_NOT_SHIPPED = ["CONFIRMED", "PRONTO_PARA_RETIRADA"];
+/**
+ * Pedido manual (venda fora do site): não há fluxo de devolução para ele (Devoluções exige conta do
+ * cliente no site), então pode ser cancelado também depois de entregue/retirado — "desfazer a venda":
+ * o estoque volta e fica o alerta de estorno manual (o pagamento foi por fora).
+ */
+export const MANUAL_CANCELLABLE = [...CANCELLABLE, "SHIPPED", "DELIVERED", "RETIRADO"];
+const MANUAL_PAID = ["CONFIRMED", "PRONTO_PARA_RETIRADA", "SHIPPED", "DELIVERED", "RETIRADO"];
 
 export interface CancelResult {
   ok: boolean;
@@ -26,15 +33,23 @@ export interface CancelResult {
   already?: boolean;
 }
 
-export async function cancelOrder(orderId: string, opts: { reason?: string | null; by: "admin" | "customer" }): Promise<CancelResult> {
+export async function cancelOrder(orderId: string, opts: { reason?: string | null; by: "admin" | "customer"; actor?: string | null }): Promise<CancelResult> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    select: { id: true, orderNumber: true, status: true, total: true, paymentGateway: true, paymentId: true, refundedAt: true, melhorEnvioShipmentId: true, shipmentStatus: true },
+    select: { id: true, orderNumber: true, status: true, total: true, paymentGateway: true, paymentId: true, refundedAt: true, melhorEnvioShipmentId: true, shipmentStatus: true, origin: true },
   });
   if (!order) return { ok: false, status: 404, message: "Pedido não encontrado" };
   if (order.status === "CANCELLED") return { ok: true, status: 200, message: "Pedido já estava cancelado", already: true };
 
-  if (!CANCELLABLE.includes(order.status)) {
+  const isManual = order.origin === "MANUAL";
+  // Venda registrada pela loja (balcão, Instagram…): só a loja desfaz
+  if (isManual && opts.by === "customer") {
+    return { ok: false, status: 400, message: "Este pedido foi registrado pela loja e não pode ser cancelado por aqui. Fale com a loja." };
+  }
+  const cancellable = isManual && opts.by === "admin" ? MANUAL_CANCELLABLE : CANCELLABLE;
+  const paidStatuses = isManual ? MANUAL_PAID : PAID_NOT_SHIPPED;
+
+  if (!cancellable.includes(order.status)) {
     return {
       ok: false,
       status: 400,
@@ -54,7 +69,7 @@ export async function cancelOrder(orderId: string, opts: { reason?: string | nul
   // 1) Estorno (pedido pago)
   let manualRefund = false;
   let refundNote = "";
-  if (PAID_NOT_SHIPPED.includes(order.status) && !order.refundedAt) {
+  if (paidStatuses.includes(order.status) && !order.refundedAt) {
     const gateway = order.paymentGateway;
     if ((gateway === "mercadopago" || gateway === "nupay") && order.paymentId) {
       const r = await refundPayment(order.orderNumber);
@@ -76,7 +91,7 @@ export async function cancelOrder(orderId: string, opts: { reason?: string | nul
 
   // 2) Cancela (condicional: dois cliques/rotas não cancelam duas vezes)
   const claimed = await prisma.order.updateMany({
-    where: { id: orderId, status: { in: CANCELLABLE } },
+    where: { id: orderId, status: { in: cancellable } },
     data: {
       status: "CANCELLED",
       cancelReason: opts.reason || (opts.by === "customer" ? "Cancelado pelo cliente" : null),
@@ -93,7 +108,7 @@ export async function cancelOrder(orderId: string, opts: { reason?: string | nul
   }
 
   // 3) Estoque volta (só se tinha sido baixado)
-  await releaseOrderStock(orderId).catch(async (e) => {
+  await releaseOrderStock(orderId, { actor: opts.actor }).catch(async (e) => {
     console.error("[CANCEL] Falha ao repor estoque:", e);
     await prisma.order.update({ where: { id: orderId }, data: { opsAlert: "Pedido cancelado, mas o estoque NÃO foi reposto automaticamente. Ajuste à mão.", opsAlertAt: new Date() } }).catch(() => {});
   });
