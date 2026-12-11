@@ -134,6 +134,41 @@ describe.skipIf(!HAS_TEST_DB)("pedido manual (MySQL)", () => {
     expect(o.total).toBe(80);
   });
 
+  it("venda retroativa: data do pedido, número, entrega e pagamento na data informada; estoque baixa agora", async () => {
+    const { todayBRT: today, daysBetween } = await import("@/lib/manualOrderCalc");
+    const d = new Date(`${today()}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 10);
+    const saleDate = d.toISOString().slice(0, 10);
+    d.setUTCDate(d.getUTCDate() + 2);
+    const paidDate = d.toISOString().slice(0, 10);
+    const c = await cap(5);
+    const o = await createManualOrder(input({ status: "RETIRADO", saleDate, paidDate, paymentMethod: "Cartão de débito", lines: [{ productId: c.id, quantity: 1 }] }), ADMIN);
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, include: { statusLogs: true, stockMovements: true } });
+    expect(order.createdAt.toISOString()).toBe(new Date(`${saleDate}T12:00:00-03:00`).toISOString());
+    expect(order.deliveredAt?.toISOString()).toBe(order.createdAt.toISOString());
+    expect(order.paidAt?.toISOString()).toBe(new Date(`${paidDate}T12:00:00-03:00`).toISOString());
+    expect(order.paymentMethod).toBe("Cartão de débito");
+    expect(order.orderNumber.slice(2, 8)).toBe(saleDate.slice(2).replace(/-/g, ""));
+    expect(order.statusLogs[0].note).toMatch(/data da venda informada: .*pagamento em/);
+    // Histórico de estoque e log guardam o momento real do registro
+    expect(Math.abs(daysBetween(today(), order.stockMovements[0].createdAt.toISOString().slice(0, 10)))).toBeLessThanOrEqual(1);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: c.id } })).stock).toBe(4);
+  });
+
+  it("aguardando pagamento não grava forma/data; confirmar depois grava a forma e a data escolhidas", async () => {
+    const c = await cap(5);
+    const o = await createManualOrder(input({ status: "PENDING", paymentMethod: "Pix", lines: [{ productId: c.id, quantity: 1 }] }), ADMIN);
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ paymentMethod: null, paidAt: null });
+    expect((await patch(o.id, { status: "CONFIRMED", paymentMethod: "Boleto" })).status).toBe(400);
+    expect((await patch(o.id, { status: "CONFIRMED", paymentMethod: "Pix", paidDate: "2099-01-01" })).status).toBe(400);
+    const { todayBRT: today } = await import("@/lib/manualOrderCalc");
+    expect((await patch(o.id, { status: "CONFIRMED", paymentMethod: "Dinheiro", paidDate: today() })).status).toBe(200);
+    const after = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, include: { statusLogs: { orderBy: { createdAt: "asc" } } } });
+    expect(after.paymentMethod).toBe("Dinheiro");
+    expect(after.paidAt).not.toBeNull();
+    expect(after.statusLogs.at(-1)?.note).toMatch(/Pagamento: Dinheiro em/);
+  });
+
   // ───────────── Validações ─────────────
 
   it("rejeita variação que não é do produto, variação ausente e produto inativo — sem gravar nada", async () => {

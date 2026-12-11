@@ -278,6 +278,8 @@ model Order {
   createdBy                String?
   /** Chave da tela que criou o pedido manual: reenvio/duplo clique devolve o mesmo pedido */
   manualRequestId          String?       @unique
+  /** Data do pagamento informada pelo dono (pedido manual) — só informativa, relatórios usam createdAt */
+  paidAt                   DateTime?
   statusLogs               OrderStatusLog[]
   stockMovements           StockMovement[]
 

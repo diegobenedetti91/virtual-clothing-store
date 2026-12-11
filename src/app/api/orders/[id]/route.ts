@@ -10,6 +10,7 @@ import { auth } from "@/lib/auth";
 import { getCustomerFromRequest } from "@/lib/customerAuth";
 import { allowedTransitions } from "@/lib/orderTransitions";
 import { logStatusChange } from "@/lib/manualOrder";
+import { brDate, checkManualDate, dateOnlyToInstant, isDateOnly, MANUAL_PAYMENT_FALLBACK, MANUAL_PAYMENT_METHODS, todayBRT } from "@/lib/manualOrderCalc";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -117,8 +118,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const updateData: Record<string, unknown> = { status };
-  // Pedido manual pago depois: forma de pagamento aparece nos relatórios (nunca há gateway)
-  if (status === "CONFIRMED" && current.origin === "MANUAL" && !current.paymentMethod) updateData.paymentMethod = "Pagamento manual";
+  let paymentNote: string | null = null;
+  // Pedido manual pago depois: forma e data do pagamento informadas pelo dono (só registro, nunca há gateway)
+  if (status === "CONFIRMED" && current.origin === "MANUAL") {
+    const method = body.paymentMethod;
+    if (method != null && method !== "" && !(MANUAL_PAYMENT_METHODS as readonly string[]).includes(method)) {
+      return NextResponse.json({ error: "Forma de pagamento inválida." }, { status: 400 });
+    }
+    const paidDate = body.paidDate == null || body.paidDate === "" ? todayBRT() : body.paidDate;
+    if (!isDateOnly(paidDate)) return NextResponse.json({ error: "Data do pagamento inválida." }, { status: 400 });
+    const dateErr = checkManualDate(paidDate, "A data do pagamento");
+    if (dateErr) return NextResponse.json({ error: dateErr }, { status: 400 });
+    updateData.paymentMethod = method || current.paymentMethod || MANUAL_PAYMENT_FALLBACK;
+    updateData.paidAt = dateOnlyToInstant(paidDate);
+    paymentNote = `Pagamento: ${updateData.paymentMethod} em ${brDate(paidDate)}`;
+  }
   // Início do prazo de devolução (7 dias a partir do recebimento)
   if (status === "DELIVERED" || status === "RETIRADO") updateData.deliveredAt = new Date();
   if (cancelReason !== undefined) updateData.cancelReason = cancelReason;
@@ -128,7 +142,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Condicional ao status lido: duplo clique / duas abas não aplicam (nem mandam e-mail) duas vezes
   const claimed = await prisma.order.updateMany({ where: { id, status: current.status }, data: updateData });
   if (claimed.count === 0) return NextResponse.json({ error: "O pedido mudou de situação. Atualize a página." }, { status: 409 });
-  await logStatusChange(id, current.status, status, actor, force ? "Pagamento confirmado sem conferência no gateway" : null);
+  await logStatusChange(id, current.status, status, actor, paymentNote ?? (force ? "Pagamento confirmado sem conferência no gateway" : null));
   const order = (await prisma.order.findUnique({
     where: { id },
     include: { items: { include: { product: true } }, customer: true },

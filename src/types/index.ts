@@ -125,6 +125,8 @@ export interface Order {
   manualDiscount?: number;
   storeCustomerId?: string | null;
   createdBy?: string | null;
+  /** Data do pagamento informada (pedido manual, só informativa) */
+  paidAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

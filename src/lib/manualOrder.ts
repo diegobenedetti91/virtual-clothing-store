@@ -18,8 +18,8 @@ import { applyFlashSales } from "@/lib/flashSales";
 import { normalizeVariantStock, getProductAttributes } from "@/lib/variantUtils";
 import { generateOrderNumber } from "@/lib/utils";
 import {
-  attrsKey, attrsLabel, computeManualTotals, generateInternalCode, mergeLines, normalizeCode, parseScannedValue,
-  UNIDENTIFIED_CUSTOMER, type ManualOrderInput,
+  attrsKey, attrsLabel, brDate, computeManualTotals, dateOnlyToInstant, generateInternalCode, MANUAL_PAYMENT_FALLBACK, mergeLines, normalizeCode,
+  parseScannedValue, todayBRT, UNIDENTIFIED_CUSTOMER, type ManualOrderInput,
 } from "@/lib/manualOrderCalc";
 
 export class ManualOrderError extends Error {
@@ -121,6 +121,15 @@ export async function createManualOrder(input: ManualOrderInput, actor: string):
 
   const delivered = input.status === "RETIRADO";
   const now = new Date();
+  // Data da venda (pode ser retroativa): vira a data do pedido em relatórios, número e Bling
+  const saleAt = dateOnlyToInstant(input.saleDate, now);
+  const backdated = input.saleDate !== todayBRT(now);
+  const paidAt = input.status === "PENDING" || !input.paidDate ? null : dateOnlyToInstant(input.paidDate, now);
+  const createNote = [
+    "Pedido manual criado",
+    backdated ? `data da venda informada: ${brDate(input.saleDate)}` : null,
+    input.paidDate && input.paidDate !== input.saleDate ? `pagamento em ${brDate(input.paidDate)}` : null,
+  ].filter(Boolean).join(" · ");
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -173,7 +182,8 @@ export async function createManualOrder(input: ManualOrderInput, actor: string):
           // 4) Pedido + itens (preço praticado fica gravado no item)
           const created = await tx.order.create({
             data: {
-              orderNumber: generateOrderNumber(),
+              orderNumber: generateOrderNumber(saleAt),
+              createdAt: saleAt,
               origin: "MANUAL",
               salesChannel: input.channel,
               manualRequestId: input.requestId,
@@ -196,10 +206,11 @@ export async function createManualOrder(input: ManualOrderInput, actor: string):
               manualDiscount: totals.discount,
               total: totals.total,
               status: input.status,
-              paymentMethod: input.status === "PENDING" ? null : "Pagamento manual",
+              paymentMethod: input.status === "PENDING" ? null : input.paymentMethod ?? MANUAL_PAYMENT_FALLBACK,
+              paidAt,
               notes: input.notes,
               stockDecrementedAt: now,
-              deliveredAt: delivered ? now : null,
+              deliveredAt: delivered ? saleAt : null,
               adminSeenAt: now, // quem registrou já viu: não entra no aviso de "novos pedidos"
               items: {
                 create: priced.map((x) => ({
@@ -218,7 +229,7 @@ export async function createManualOrder(input: ManualOrderInput, actor: string):
 
           // 5) Histórico: estoque e situação, ligados ao pedido
           await tx.stockMovement.createMany({ data: movements.map((m) => ({ ...m, orderId: created.id })) });
-          await tx.orderStatusLog.create({ data: { orderId: created.id, fromStatus: null, toStatus: input.status, changedBy: actor, note: "Pedido manual criado" } });
+          await tx.orderStatusLog.create({ data: { orderId: created.id, fromStatus: null, toStatus: input.status, changedBy: actor, note: createNote } });
           return created;
         },
         { timeout: 20000, maxWait: 10000 }

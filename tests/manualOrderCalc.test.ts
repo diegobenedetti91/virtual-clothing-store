@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  attrsKey, computeManualTotals, generateInternalCode, mergeLines, normalizeCode, parseManualOrderInput, parseScannedValue,
+  attrsKey, computeManualTotals, dateOnlyToInstant, generateInternalCode, mergeLines, minManualDate, normalizeCode, parseManualOrderInput,
+  parseScannedValue, todayBRT,
 } from "@/lib/manualOrderCalc";
 import { allowedTransitions, MANUAL_TRANSITIONS, SITE_TRANSITIONS } from "@/lib/orderTransitions";
 
@@ -122,5 +123,46 @@ describe("relatório de lucro", async () => {
   it("pedido do site com desconto Pix continua igual", () => {
     const r = profitOfOrder({ ...base, subtotal: 100, total: 95 });
     expect(r).toMatchObject({ gross: 100, manual: 0, pix: 5, revenue: 95 });
+  });
+});
+
+describe("data retroativa e forma de pagamento", () => {
+  // 11/12/2026 às 10h de Brasília
+  const now = new Date("2026-12-11T13:00:00Z");
+  const ok = (extra: Record<string, unknown>) => parseManualOrderInput({ ...base, ...extra }, now);
+
+  it("sem data = hoje (fuso de Brasília), pagamento no mesmo dia", () => {
+    const r = ok({});
+    expect(!("error" in r) && [r.saleDate, r.paidDate, r.paymentMethod]).toEqual(["2026-12-11", "2026-12-11", null]);
+    // 23h30 de Brasília ainda é o mesmo dia, mesmo já sendo dia seguinte em UTC
+    expect(todayBRT(new Date("2026-12-12T02:30:00Z"))).toBe("2026-12-11");
+  });
+
+  it("aceita venda e pagamento retroativos até 90 dias, com forma de pagamento", () => {
+    const r = ok({ saleDate: "2026-09-12", paidDate: "2026-09-20", paymentMethod: "Dinheiro" });
+    expect(!("error" in r) && [r.saleDate, r.paidDate, r.paymentMethod]).toEqual(["2026-09-12", "2026-09-20", "Dinheiro"]);
+  });
+
+  it.each([
+    [{ saleDate: "2026-12-12" }, "futuro"],
+    [{ saleDate: "2026-09-11" }, "90 dias"],
+    [{ saleDate: "2026-02-30" }, "Data da venda inválida"],
+    [{ saleDate: "11/12/2026" }, "Data da venda inválida"],
+    [{ paidDate: "2026-12-13" }, "futuro"],
+    [{ paymentMethod: "Boleto" }, "Forma de pagamento inválida"],
+  ])("recusa data/forma inválida %#", (extra, msg) => {
+    const r = ok(extra);
+    expect("error" in r && r.error).toMatch(new RegExp(msg, "i"));
+  });
+
+  it("aguardando pagamento ignora forma e data do pagamento", () => {
+    const r = ok({ status: "PENDING", paidDate: "2026-12-01", paymentMethod: "Pix" });
+    expect(!("error" in r) && [r.paidDate, r.paymentMethod]).toEqual([null, null]);
+  });
+
+  it("data anterior vira meio-dia de Brasília; hoje mantém a hora real", () => {
+    expect(dateOnlyToInstant("2026-12-05", now).toISOString()).toBe("2026-12-05T15:00:00.000Z");
+    expect(dateOnlyToInstant("2026-12-11", now)).toBe(now);
+    expect(minManualDate(now)).toBe("2026-09-12");
   });
 });

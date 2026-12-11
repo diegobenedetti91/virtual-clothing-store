@@ -237,7 +237,11 @@ export async function GET(req: NextRequest) {
   };
 
   const byStatus = group(cur, (o) => STATUS_LABEL[o.status] || o.status, () => 1);
-  const byPayment = group(paidCur, (o) => o.paymentMethod || o.paymentGateway || (o.origin === "MANUAL" ? "Pagamento manual" : "Não informado"), (o) => o.total);
+  const byPayment = group(
+    paidCur,
+    (o) => (o.origin === "MANUAL" ? (o.paymentMethod && o.paymentMethod !== "Pagamento manual" ? `${o.paymentMethod} (venda manual)` : "Pagamento manual") : o.paymentMethod || o.paymentGateway || "Não informado"),
+    (o) => o.total
+  );
   const byState = group(paidCur, (o) => o.state?.trim().toUpperCase() || "Não informado", (o) => o.total);
   const byChannel = group(paidCur, (o) => (o.origin === "MANUAL" ? "Venda manual" : o.trafficChannel || "Não identificado"), (o) => o.total);
 

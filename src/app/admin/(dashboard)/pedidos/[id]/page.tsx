@@ -95,6 +95,7 @@ interface OrderDetails {
   salesChannel?: string | null;
   manualDiscount?: number;
   createdBy?: string | null;
+  paidAt?: string | null;
   storeCustomerId?: string | null;
   statusLogs?: { id: string; fromStatus: string | null; toStatus: string; changedBy: string | null; note: string | null; createdAt: string }[];
 }
@@ -642,6 +643,8 @@ export default function OrderDetailsPage() {
           <Card title="Pagamento" icon={CreditCard}>
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between gap-3"><dt className="text-gray-500">Forma</dt><dd className="text-gray-900 text-right">{order.paymentMethod || "—"}</dd></div>
+              {order.paidAt && <div className="flex justify-between gap-3"><dt className="text-gray-500">Pago em</dt><dd className="text-gray-900 text-right">{new Date(order.paidAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</dd></div>}
+              {isManual && <p className="text-xs text-gray-400">Venda manual: forma e data só registradas, sem cobrança.</p>}
               {order.paymentGateway && <div className="flex justify-between gap-3"><dt className="text-gray-500">Gateway</dt><dd className="text-gray-900 capitalize">{order.paymentGateway}</dd></div>}
               {order.paymentId && <div className="flex justify-between gap-3"><dt className="text-gray-500">ID do pagamento</dt><dd className="font-mono text-xs text-gray-700 truncate max-w-[150px]" title={order.paymentId}>{order.paymentId}</dd></div>}
             </dl>

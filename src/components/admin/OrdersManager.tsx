@@ -8,7 +8,7 @@ import { formatCurrency, formatDate, ORDER_STATUS } from "@/lib/utils";
 import Link from "next/link";
 import { Search, X, AlertCircle, Truck, Upload, Package, ArrowRight, ChevronRight, ClipboardList, DollarSign, Download, MoreHorizontal, Receipt, Plus } from "lucide-react";
 import { allowedTransitions } from "@/lib/orderTransitions";
-import { CHANNEL_LABEL, type ManualChannel } from "@/lib/manualOrderCalc";
+import { CHANNEL_LABEL, MANUAL_PAYMENT_METHODS, minManualDate, todayBRT, type ManualChannel } from "@/lib/manualOrderCalc";
 import { useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/admin/ui/Button";
 
@@ -39,6 +39,8 @@ interface ConfirmState {
   newStatus: string;
   newLabel: string;
   customerEmail: string | null;
+  /** Pedido manual sendo marcado como pago: pede forma e data do pagamento */
+  manualPayment?: boolean;
 }
 
 interface ShippingState {
@@ -60,6 +62,9 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelReasonCustom, setCancelReasonCustom] = useState("");
+  const [payMethod, setPayMethod] = useState<string>("Pix");
+  const [payDate, setPayDate] = useState("");
+  const [payRange, setPayRange] = useState({ min: "", max: "" });
   const [shippingModal, setShippingModal] = useState<ShippingState | null>(null);
   const [trackingCode, setTrackingCode] = useState("");
   const [shippingProofFile, setShippingProofFile] = useState<File | null>(null);
@@ -95,12 +100,15 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
       setCancelReasonCustom("");
     }
 
+    const manualPayment = order.origin === "MANUAL" && order.status === "PENDING" && newStatus === "CONFIRMED";
+    if (manualPayment) { setPayMethod("Pix"); setPayDate(todayBRT()); setPayRange({ min: minManualDate(), max: todayBRT() }); }
     setConfirm({
       orderId: order.id,
       orderNumber: order.orderNumber,
       newStatus,
       newLabel: ORDER_STATUS[newStatus]?.label || newStatus,
       customerEmail: emailTarget || null,
+      manualPayment,
     });
   };
 
@@ -143,6 +151,10 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
     const extra: Record<string, unknown> = {};
     if (confirm.newStatus === "CANCELLED") {
       extra.cancelReason = cancelReason === "Outro" ? cancelReasonCustom : cancelReason;
+    }
+    if (confirm.manualPayment) {
+      extra.paymentMethod = payMethod;
+      extra.paidDate = payDate;
     }
     setConfirm(null);
     await applyStatusChange(confirm.orderId, confirm.newStatus, extra);
@@ -316,6 +328,29 @@ export default function OrdersManager({ initialOrders, blingEnabled = false, ini
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                   />
                 )}
+              </div>
+            )}
+
+            {confirm.manualPayment && (
+              <div className="mb-4 grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="block text-xs font-semibold text-gray-600 mb-1">Forma de pagamento</span>
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand">
+                    {MANUAL_PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="block text-xs font-semibold text-gray-600 mb-1">Pago em</span>
+                  <input
+                    type="date"
+                    value={payDate}
+                    max={payRange.max}
+                    min={payRange.min}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
+                  />
+                </label>
+                <p className="col-span-2 text-xs text-gray-400">Só registro: nenhuma cobrança é feita.</p>
               </div>
             )}
 

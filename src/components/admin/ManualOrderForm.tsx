@@ -9,8 +9,8 @@ import { Button, ButtonLink } from "@/components/admin/ui/Button";
 import { notify } from "@/lib/notify";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
-  attrsKey, attrsLabel, CHANNEL_LABEL, computeManualTotals, MANUAL_CHANNELS, UNIDENTIFIED_CUSTOMER,
-  type ManualChannel, type ManualInitialStatus,
+  attrsKey, attrsLabel, brDate, CHANNEL_LABEL, computeManualTotals, daysBetween, MANUAL_CHANNELS, MANUAL_PAYMENT_METHODS, minManualDate,
+  todayBRT, UNIDENTIFIED_CUSTOMER, type ManualChannel, type ManualInitialStatus, type ManualPaymentMethod,
 } from "@/lib/manualOrderCalc";
 import type { SellableProduct } from "@/lib/manualOrder";
 
@@ -73,6 +73,11 @@ export default function ManualOrderForm() {
   // ── Pedido ──
   const [channel, setChannel] = useState<ManualChannel>("BALCAO");
   const [status, setStatus] = useState<ManualInitialStatus>("RETIRADO");
+  const [today] = useState(todayBRT);
+  const [saleDate, setSaleDate] = useState(today);
+  const [payMethod, setPayMethod] = useState<ManualPaymentMethod>("Pix");
+  /** "" = mesmo dia da venda */
+  const [paidDate, setPaidDate] = useState("");
   const [discountType, setDiscountType] = useState<"VALUE" | "PERCENT">("VALUE");
   const [discountText, setDiscountText] = useState("");
   const [shippingText, setShippingText] = useState("");
@@ -95,6 +100,14 @@ export default function ManualOrderForm() {
     [lines, discountType, discountValue, shipping]
   );
   const itemCount = lines.reduce((s, l) => s + l.quantity, 0);
+  const [minDate] = useState(minManualDate);
+  // Venda lançada num mês que já passou muda os números daquele mês: avisa
+  const dateWarning =
+    saleDate !== today
+      ? saleDate.slice(0, 7) !== today.slice(0, 7)
+        ? `Venda de ${brDate(saleDate)}: entra nos relatórios de um mês anterior (${daysBetween(saleDate, today)} dias atrás).`
+        : `Venda registrada com a data de ${brDate(saleDate)}.`
+      : null;
   // Busca curta demais = lista vazia (sem zerar estado dentro do efeito)
   const results = query.trim().length >= 2 ? rawResults : [];
   const customerHits = customerQuery.trim().length >= 2 ? rawCustomerHits : [];
@@ -200,6 +213,7 @@ export default function ManualOrderForm() {
   const reset = () => {
     setLines([]); setQuery(""); setResults([]); setPicking(null); setCustomer({ mode: "none" }); setCustomerQuery("");
     setDiscountText(""); setShippingText(""); setNotes(""); setShowExtras(false); setDone(null); setRequestId(newRequestId());
+    setSaleDate(todayBRT()); setPaidDate(""); setPayMethod("Pix");
     setTimeout(() => searchRef.current?.focus(), 50);
   };
 
@@ -215,6 +229,8 @@ export default function ManualOrderForm() {
           requestId,
           channel,
           status,
+          saleDate,
+          ...(status !== "PENDING" ? { paymentMethod: payMethod, paidDate: paidDate || saleDate } : {}),
           lines: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity, attributes: Object.keys(l.attributes).length ? l.attributes : undefined })),
           customer:
             customer.mode === "existing" ? { mode: "existing", id: customer.customer.id }
@@ -460,6 +476,36 @@ export default function ManualOrderForm() {
               ))}
             </div>
             <p className="mt-2 text-xs text-gray-400">{STATUS_OPTIONS.find((o) => o.value === status)?.hint}. Nenhuma cobrança é gerada.</p>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="block text-[11px] uppercase tracking-wide text-gray-400 mb-1">Data da venda</span>
+                <input type="date" value={saleDate} max={today} min={minDate} onChange={(e) => setSaleDate(e.target.value || today)}
+                  className="w-full h-9 px-2 rounded-lg ring-1 ring-gray-200 focus:ring-2 focus:ring-[var(--brand)] outline-none text-sm" />
+              </label>
+              {status !== "PENDING" && (
+                <label className="block">
+                  <span className="block text-[11px] uppercase tracking-wide text-gray-400 mb-1">Pago em</span>
+                  <input type="date" value={paidDate || saleDate} max={today} min={minDate} onChange={(e) => setPaidDate(e.target.value === saleDate ? "" : e.target.value)}
+                    className="w-full h-9 px-2 rounded-lg ring-1 ring-gray-200 focus:ring-2 focus:ring-[var(--brand)] outline-none text-sm" />
+                </label>
+              )}
+            </div>
+            {dateWarning && <p className="mt-2 text-xs text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5">{dateWarning}</p>}
+
+            {status !== "PENDING" && (
+              <div className="mt-3">
+                <p className="text-[11px] uppercase tracking-wide text-gray-400 mb-1.5">Forma de pagamento</p>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Forma de pagamento">
+                  {MANUAL_PAYMENT_METHODS.map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={payMethod === m} onClick={() => setPayMethod(m)}
+                      className={cn("h-8 px-2.5 rounded-lg text-xs font-medium ring-1 transition", payMethod === m ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-600 ring-gray-200 hover:ring-gray-300")}>
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Totais */}

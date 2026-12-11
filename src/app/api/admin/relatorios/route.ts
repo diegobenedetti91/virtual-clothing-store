@@ -10,7 +10,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Rótulo da forma de pagamento para o relatório. */
 function methodLabel(o: { paymentGateway: string | null; paymentMethod: string | null; paymentType: string | null; paymentInstallments: number | null; origin?: string }) {
-  if (o.origin === "MANUAL") return "Pagamento manual (fora do site)";
+  // Venda manual: forma informada pelo dono (só registro, sem gateway)
+  if (o.origin === "MANUAL") return o.paymentMethod && o.paymentMethod !== "Pagamento manual" ? `${o.paymentMethod} (venda manual)` : "Pagamento manual (fora do site)";
   if (o.paymentGateway === "mercadopago") {
     if (!o.paymentType) return "Mercado Pago";
     const base = PAYMENT_TYPE_LABEL[o.paymentType] || o.paymentType;
