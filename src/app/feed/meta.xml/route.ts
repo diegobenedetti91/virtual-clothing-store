@@ -22,7 +22,7 @@ export async function GET() {
     getCompanySettings(),
   ]);
   const products = await applyFlashSales(raw);
-  const brand = settings?.name || "Loja";
+  const brand = settings?.name?.trim() || "Loja";
 
   const items = buildFeedItems(products, { brand, absoluteUrl });
   const xml = feedXml(items, {

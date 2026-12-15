@@ -41,7 +41,7 @@ export async function PUT(req: NextRequest) {
 
   let settings = await prisma.companySettings.findFirst(ORDER);
   const data = {
-    name,
+    name: typeof name === "string" ? name.trim() : name,
     logo: logo || null,
     phone: phone || null,
     whatsapp: whatsapp || null,

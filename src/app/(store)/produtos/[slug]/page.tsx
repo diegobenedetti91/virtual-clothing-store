@@ -117,7 +117,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
     productID: product.id,
     url: absoluteUrl(`/produtos/${product.slug}`),
     category: product.category?.name,
-    brand: settings?.name ? { "@type": "Brand", name: settings.name } : undefined,
+    brand: settings?.name?.trim() ? { "@type": "Brand", name: settings.name.trim() } : undefined,
     offers: {
       "@type": "Offer",
       url: absoluteUrl(`/produtos/${product.slug}`),
@@ -126,7 +126,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       ...(priceValidUntil ? { priceValidUntil } : {}),
       availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
-      seller: settings?.name ? { "@type": "Organization", name: settings.name } : undefined,
+      seller: settings?.name?.trim() ? { "@type": "Organization", name: settings.name.trim() } : undefined,
     },
     ...(rating._count.rating > 0 && rating._avg.rating
       ? { aggregateRating: { "@type": "AggregateRating", ratingValue: rating._avg.rating.toFixed(1), reviewCount: rating._count.rating } }
@@ -156,7 +156,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       {product.price < regularPrice && <meta property="product:sale_price:currency" content="BRL" />}
       <meta property="product:availability" content={inStock ? "in stock" : "out of stock"} />
       <meta property="product:condition" content="new" />
-      {settings?.name && <meta property="product:brand" content={settings.name} />}
+      {settings?.name?.trim() && <meta property="product:brand" content={settings.name.trim()} />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd).replace(/</g, "\\u003c") }} />
       <TrackProductView productId={product.id} />
