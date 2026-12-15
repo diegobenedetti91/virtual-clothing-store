@@ -13,6 +13,7 @@ import ProductGallery from "@/components/store/ProductGallery";
 import ProductActions from "@/components/store/ProductActions";
 import ProductReviews from "@/components/store/ProductReviews";
 import { MetaViewContent } from "@/components/store/MetaPixel";
+import { hasCatalogVariants } from "@/lib/metaFeed";
 import { applyFlashSales } from "@/lib/flashSales";
 import { FlashSaleTimer } from "@/components/store/FlashSaleTimer";
 import ProductRail from "@/components/store/ProductRail";
@@ -43,8 +44,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title: p.name,
     description,
     alternates: { canonical: `/produtos/${p.slug}` },
+    // og:type=product e as tags product:* vão no corpo da página (o Next só gera og:type de site/artigo)
     openGraph: {
-      type: "website",
       title: p.name,
       description,
       url: `/produtos/${p.slug}`,
@@ -98,6 +99,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
   });
   const normalizedVariants = normalizeVariantStock(JSON.parse(product.variantStock || "[]"));
   const firstImage = images[0] || "/placeholder-product.svg";
+  const grouped = hasCatalogVariants(product);
+  const inStock = product.stock > 0;
+  const regularPrice = Math.max(product.price, product.comparePrice ?? 0);
   const reviewCount = (raw as unknown as { _count: { reviews: number } })._count.reviews;
 
   // Dados estruturados para o Google (preço, estoque, nota) — aparecem nos resultados e no Google Shopping
@@ -108,7 +112,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
     name: product.name,
     description: metaDescription(product.description, product.name),
     image: images.length ? images.slice(0, 5).map(absoluteUrl) : undefined,
+    // Mesmo id do feed do catálogo da Meta (item_group_id quando tem variações)
     sku: product.id,
+    productID: product.id,
     url: absoluteUrl(`/produtos/${product.slug}`),
     category: product.category?.name,
     brand: settings?.name ? { "@type": "Brand", name: settings.name } : undefined,
@@ -118,7 +124,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       priceCurrency: "BRL",
       price: product.price.toFixed(2),
       ...(priceValidUntil ? { priceValidUntil } : {}),
-      availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: settings?.name ? { "@type": "Organization", name: settings.name } : undefined,
     },
@@ -140,6 +146,17 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <div className="bg-white min-h-screen">
+      {/* Open Graph de produto (o React 19 leva estas <meta> para o <head>) */}
+      <meta property="og:type" content="product" />
+      <meta property="product:retailer_item_id" content={product.id} />
+      {grouped && <meta property="product:item_group_id" content={product.id} />}
+      <meta property="product:price:amount" content={regularPrice.toFixed(2)} />
+      <meta property="product:price:currency" content="BRL" />
+      {product.price < regularPrice && <meta property="product:sale_price:amount" content={product.price.toFixed(2)} />}
+      {product.price < regularPrice && <meta property="product:sale_price:currency" content="BRL" />}
+      <meta property="product:availability" content={inStock ? "in stock" : "out of stock"} />
+      <meta property="product:condition" content="new" />
+      {settings?.name && <meta property="product:brand" content={settings.name} />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd).replace(/</g, "\\u003c") }} />
       <TrackProductView productId={product.id} />
@@ -186,7 +203,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
               />
             )}
 
-            <MetaViewContent productId={product.id} name={product.name} price={product.price} />
+            <MetaViewContent productId={product.id} name={product.name} price={product.price} hasVariants={grouped} />
 
             {/* Preço, tamanho/cor e comprar */}
             <ProductActions

@@ -29,6 +29,10 @@ export async function generateMetadata(): Promise<Metadata> {
       description,
       ...(settings?.logo ? { images: [{ url: absoluteUrl(settings.logo) }] } : {}),
     },
+    // Verificação de domínio da Meta (Admin → Configurações → Meta Ads)
+    ...(settings?.metaDomainVerification
+      ? { verification: { other: { "facebook-domain-verification": settings.metaDomainVerification } } }
+      : {}),
   };
 }
 

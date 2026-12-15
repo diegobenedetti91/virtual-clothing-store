@@ -168,6 +168,7 @@ export interface CompanySettings {
   metaPixelId?: string | null;
   metaCapiAccessToken?: string | null;
   metaTestEventCode?: string | null;
+  metaDomainVerification?: string | null;
   aiAssistantEnabled?: boolean;
   aiApiKey?: string | null;
   aiModel?: string;

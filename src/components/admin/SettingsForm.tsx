@@ -103,6 +103,7 @@ function fromSettings(s: CompanySettings | null) {
     metaPixelId: x.metaPixelId || "",
     metaCapiAccessToken: x.metaCapiAccessToken || "",
     metaTestEventCode: x.metaTestEventCode || "",
+    metaDomainVerification: x.metaDomainVerification || "",
     aiAssistantEnabled: !!x.aiAssistantEnabled,
     aiApiKey: x.aiApiKey || "",
     aiModel: x.aiModel || DEFAULT_AI_MODEL,
@@ -152,6 +153,7 @@ function toPayload(f: FormState) {
     metaPixelId: f.metaPixelId || null,
     metaCapiAccessToken: f.metaCapiAccessToken || null,
     metaTestEventCode: f.metaTestEventCode || null,
+    metaDomainVerification: f.metaDomainVerification || null,
     aiAssistantEnabled: f.aiAssistantEnabled,
     aiApiKey: f.aiApiKey || null,
     aiModel: f.aiModel,
@@ -742,7 +744,13 @@ export default function SettingsForm({ initialSettings }: Props) {
                   <Field label="Token da API de Conversões" className="sm:col-span-2" hint="Configurações do Pixel → API de Conversões → Gerar token de acesso.">
                     <SecretInput value={form.metaCapiAccessToken} onChange={(v) => set("metaCapiAccessToken", v)} placeholder="EAAG…" />
                   </Field>
+                  <Field label="Verificação de domínio (opcional)" className="sm:col-span-2" hint="Business Manager → Segurança da marca → Domínios → Meta tag. Cole o código ou a tag inteira.">
+                    <input value={form.metaDomainVerification} onChange={(e) => set("metaDomainVerification", e.target.value)} className={`${inputClass} font-mono`} placeholder='<meta name="facebook-domain-verification" content="…" />' />
+                  </Field>
                 </div>
+                <Hint>
+                  Catálogo do Instagram Shopping: no Commerce Manager, adicione os itens por <b>feed de dados</b> com a URL <code className="font-mono">https://SEU-DOMINIO/feed/meta.xml</code> (atualização diária).
+                </Hint>
                 {form.metaTestEventCode && <Hint tone="amber">Código de teste preenchido: lembre de apagar depois de validar os eventos.</Hint>}
               </IntegrationCard>
             </>

@@ -28,16 +28,20 @@ export function MetaPixelPageView({ pixelId }: { pixelId: string | null }) {
   return null;
 }
 
-/** Fires ViewContent once per product page view. */
-export function MetaViewContent({ productId, name, price }: { productId: string; name: string; price: number }) {
+/**
+ * Fires ViewContent once per product page view. With variations, the page shows the
+ * whole group (item_group_id in the catalog feed), so it is sent as product_group;
+ * without them the product id is the catalog item id itself.
+ */
+export function MetaViewContent({ productId, name, price, hasVariants }: { productId: string; name: string; price: number; hasVariants: boolean }) {
   useEffect(() => {
     metaTrack("ViewContent", {
       content_ids: [productId],
-      content_type: "product",
+      content_type: hasVariants ? "product_group" : "product",
       content_name: name,
       contents: [{ id: productId, quantity: 1, item_price: price }],
       value: price,
     });
-  }, [productId, name, price]);
+  }, [productId, name, price, hasVariants]);
   return null;
 }

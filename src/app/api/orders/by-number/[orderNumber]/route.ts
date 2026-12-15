@@ -32,6 +32,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
           price: true,
           size: true,
           color: true,
+          selectedAttributes: true,
           product: { select: { name: true } },
         },
       },

@@ -10,6 +10,7 @@ import { createHash } from "crypto";
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { CONSENT_COOKIE, isConsentAccepted } from "@/lib/cookieConsent";
+import { metaContents } from "@/lib/catalogIds";
 
 const GRAPH_VERSION = "v23.0";
 const CONFIG_TTL_MS = 30_000;
@@ -232,9 +233,7 @@ export async function sendMetaPurchase(orderId: string): Promise<void> {
       currency: "BRL",
       value: order.total,
       order_id: order.orderNumber,
-      content_type: "product",
-      content_ids: [...new Set(order.items.map((i) => i.productId))],
-      contents: order.items.map((i) => ({ id: i.productId, quantity: i.quantity, item_price: i.price })),
+      ...metaContents(order.items),
       num_items: order.items.reduce((sum, i) => sum + i.quantity, 0),
       traffic_channel: order.trafficChannel || "Direto",
       ...(order.utmSource ? { utm_source: order.utmSource } : {}),

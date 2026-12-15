@@ -359,6 +359,8 @@ model CompanySettings {
   metaPixelId            String?
   metaCapiAccessToken    String?  @db.Text
   metaTestEventCode      String?
+  /// Código da meta tag facebook-domain-verification (Business Manager → Segurança da marca → Domínios)
+  metaDomainVerification String?
   // AI customer support assistant (Claude API)
   aiAssistantEnabled     Boolean  @default(false)
   aiApiKey               String?  @db.Text

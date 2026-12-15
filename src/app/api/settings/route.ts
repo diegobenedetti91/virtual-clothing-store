@@ -31,7 +31,7 @@ export async function PUT(req: NextRequest) {
     checkoutMessage, mercadoPagoPublicKey, mercadoPagoAccessToken, nuPayClientId, nuPayClientSecret,
     heroBadge, heroTitle, heroButtonText, heroButtonSecondaryText,
     freteAtivo, freteTipo, freteValorFixo, freteCEPOrigem, fretePesoDefaultGramas,
-    melhorEnvioToken, melhorEnvioApiToken, melhorEnvioWebhookSecret, metaPixelId, metaCapiAccessToken, metaTestEventCode, aiAssistantEnabled, aiApiKey, aiModel, aiPolicies, aiDailyMessageLimit, fretePacoteAltura, fretePacoteLargura, fretePacoteComprimento,
+    melhorEnvioToken, melhorEnvioApiToken, melhorEnvioWebhookSecret, metaPixelId, metaCapiAccessToken, metaTestEventCode, metaDomainVerification, aiAssistantEnabled, aiApiKey, aiModel, aiPolicies, aiDailyMessageLimit, fretePacoteAltura, fretePacoteLargura, fretePacoteComprimento,
     freteLocalCidade, freteLocalUF, freteLocalRegioes, freteLocalRetirada, mercadoPagoAtivo, mercadoPagoTransparente, nuPayAtivo, nuPaySandbox,
     infinityPayAtivo, infinityPayHandle, infinityPayApiKey,
     pixDiscountEnabled, pixDiscountPercent, whatsappAtivo,
@@ -76,6 +76,7 @@ export async function PUT(req: NextRequest) {
     metaPixelId: typeof metaPixelId === "string" && /^\d{5,25}$/.test(metaPixelId.trim()) ? metaPixelId.trim() : null,
     metaCapiAccessToken: typeof metaCapiAccessToken === "string" && metaCapiAccessToken.trim() ? metaCapiAccessToken.trim() : null,
     metaTestEventCode: typeof metaTestEventCode === "string" && metaTestEventCode.trim() ? metaTestEventCode.trim() : null,
+    metaDomainVerification: parseDomainVerification(metaDomainVerification),
     aiAssistantEnabled: !!aiAssistantEnabled,
     aiApiKey: typeof aiApiKey === "string" && aiApiKey.trim() ? aiApiKey.trim() : null,
     aiModel: AI_MODELS.some((m) => m.id === aiModel) ? aiModel : DEFAULT_AI_MODEL,
@@ -136,4 +137,11 @@ export async function PUT(req: NextRequest) {
   revalidatePath("/");
   revalidatePath("/produtos");
   return NextResponse.json(settings);
+}
+
+/** Aceita o código puro ou a meta tag inteira colada do Business Manager. */
+function parseDomainVerification(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const code = (value.match(/content\s*=\s*["']([^"']+)["']/i)?.[1] ?? value).trim();
+  return /^[A-Za-z0-9_-]{8,100}$/.test(code) ? code : null;
 }

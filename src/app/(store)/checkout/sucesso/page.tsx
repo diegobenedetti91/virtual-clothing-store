@@ -9,6 +9,7 @@ import { CompanySettings } from "@/types";
 import { useCart } from "@/hooks/useCart";
 import { useCustomer } from "@/hooks/useCustomer";
 import { metaTrack } from "@/lib/metaPixel";
+import { metaContents } from "@/lib/catalogIds";
 
 interface OrderItem {
   id: string;
@@ -17,6 +18,7 @@ interface OrderItem {
   price: number;
   size?: string | null;
   color?: string | null;
+  selectedAttributes?: string | null;
   product: { name: string };
 }
 
@@ -124,9 +126,7 @@ export default function CheckoutSucessoPage() {
       {
         value: order.total,
         order_id: order.orderNumber,
-        content_type: "product",
-        content_ids: [...new Set(order.items.map((i) => i.productId))],
-        contents: order.items.map((i) => ({ id: i.productId, quantity: i.quantity, item_price: i.price })),
+        ...metaContents(order.items),
         num_items: order.items.reduce((sum, i) => sum + i.quantity, 0),
       },
       { eventId: `purchase_${order.id}`, mirror: false }
